@@ -1,0 +1,208 @@
+/* ------------------------------------------------------------------
+   SCALING: nothing here uses fixed pixels.
+   --u is "one unit" = 1% of the screen height (or 0.5625% of the width
+   on a tall/narrow window, so text never overflows sideways).
+   font-size: calc(var(--u) * 10) means "10% of the screen height".
+   Colors are overwritten from config.json by app.js.
+   ------------------------------------------------------------------ */
+:root {
+  --u: min(1vh, 0.5625vw);
+  --bg: #0a1633;
+  --panel: #0f2048;
+  --text: #fff4ea;
+  --text-dim: #b9c4dd;
+  --red: #e0343f;
+  --board-frac: 0.30;   /* share of the screen used by the bus board */
+  --tile: rgba(12, 26, 60, 0.9);   /* flat tile background */
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  /* thin, clean, readable from a distance */
+  font-family: "Helvetica Neue", "Segoe UI", "Inter", system-ui, sans-serif;
+  font-weight: 200;
+  cursor: none;
+}
+body.windowed { cursor: default; }
+
+/* Landscape: scene left, board right. */
+#app { position: fixed; inset: 0; display: flex; flex-direction: row; }
+
+/* Tall/portrait window: board goes under the scene instead. */
+@media (max-aspect-ratio: 1/1) {
+  #app { flex-direction: column; }
+}
+
+/* ---------------- SCENE ---------------- */
+#scene { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+
+#bgvideo, #glcanvas, #canvas, #dim, #vignette { position: absolute; inset: 0; width: 100%; height: 100%; }
+#bgvideo { object-fit: cover; display: none; }   /* cover = keeps aspect ratio, crops edges */
+#vignette { pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.32) 100%); }
+#dim { background: #000; opacity: 0; pointer-events: none; }   /* opacity is animated by app.js */
+
+#text {
+  position: absolute; left: 0; right: 0; top: calc(var(--u) * 7);
+  text-align: center; padding: 0 4%;
+  text-shadow: 0 0 calc(var(--u) * 2) rgba(5, 10, 30, 0.6);
+  transition: opacity 0.7s ease;     /* fade out / in when the scene changes */
+}
+#line1 { font-size: calc(var(--u) * 11); letter-spacing: 0.02em; line-height: 1.1; }
+#line2 { font-size: calc(var(--u) * 6);  color: var(--text-dim); margin-top: calc(var(--u) * 1); }
+#line3 { font-size: calc(var(--u) * 4);  color: var(--text-dim); margin-top: calc(var(--u) * 2); }
+
+/* Per-"show" variants, set by app.js as a class on #text */
+/* recess text (moved sideways with the camera by app.js) */
+#rtext {
+  position: absolute; left: 0; right: 0; top: 7%;
+  text-align: center; padding: 0 4%; will-change: transform;
+}
+#r1 { font-size: calc(var(--u) * 19); font-weight: 300; line-height: 1.05; }
+#r2 { font-size: calc(var(--u) * 10); color: var(--text-dim); }
+#r3 { font-size: calc(var(--u) * 4); color: var(--text-dim); margin-top: calc(var(--u) * 2.5); font-variant-numeric: tabular-nums; }
+#r4 { margin-top: calc(var(--u) * 1.5); }
+#text { will-change: transform, opacity; }
+
+/* 3D text: stacked shadows = extrusion, then a soft drop shadow. em = scales with the text. */
+#line1, #r1, .cdn {
+  font-weight: 300;
+  text-shadow:
+    0 0.012em 0 #e3dad3, 0 0.024em 0 #cfc7c2, 0 0.036em 0 #b9b2b0, 0 0.048em 0 #a29ca0,
+    0 0.06em 0 #8a8590, 0 0.07em 0.01em rgba(8, 14, 40, 0.55),
+    0 0.1em 0.12em rgba(5, 10, 30, 0.5), 0 0.22em 0.4em rgba(5, 10, 30, 0.35),
+    0 0 0.6em rgba(255, 240, 230, 0.12);
+}
+#line2, #r2 {
+  text-shadow:
+    0 0.015em 0 #9aa4bd, 0 0.03em 0 #7f89a3, 0 0.045em 0 #67708a,
+    0 0.08em 0.1em rgba(5, 10, 30, 0.55), 0 0.18em 0.35em rgba(5, 10, 30, 0.35);
+}
+#text.recess #line1 { font-size: calc(var(--u) * 20); }
+#text.recess #line2 { font-size: calc(var(--u) * 12); }
+#text.recess #line3 { font-size: calc(var(--u) * 4); margin-top: calc(var(--u) * 5); font-variant-numeric: tabular-nums; }
+#text.countdown #line1 { font-size: calc(var(--u) * 7); }
+.cdrow { display: flex; justify-content: center; gap: calc(var(--u) * 7); color: var(--text); margin-top: calc(var(--u) * 2); }
+.cd.small .cdn { font-size: calc(var(--u) * 5); }
+.cd.small .cdl { font-size: calc(var(--u) * 1.9); }
+.cd.small .cdw { font-size: calc(var(--u) * 2.2); margin-top: calc(var(--u) * 0.3); }
+.cdrow.small { gap: calc(var(--u) * 5); margin-top: calc(var(--u) * 1); }
+#text.countdown .cd { text-align: center; }
+#text.countdown .cdn { font-size: calc(var(--u) * 13); line-height: 1; font-variant-numeric: tabular-nums; }
+#text.countdown .cdl { font-size: calc(var(--u) * 2.8); color: var(--text-dim); }
+#text.countdown .cdw { font-size: calc(var(--u) * 3.4); margin-top: calc(var(--u) * 0.6); }
+#text.countdown #line3 { font-size: calc(var(--u) * 5); }
+
+/* ---------------- BUS BOARD ---------------- */
+#board {
+  flex: 0 0 calc(var(--board-frac) * 100%);
+  background: var(--panel);
+  overflow: hidden;
+  padding: calc(var(--u) * 4) calc(var(--u) * 3);
+  transition: flex-basis 1.5s ease, padding 1.5s ease;
+  border-left: calc(var(--u) * 0.3) solid rgba(255, 244, 234, 0.12);
+}
+#board.hidden { padding: 0; border: 0; }
+@media (max-aspect-ratio: 1/1) { #board { border-left: 0; border-top: calc(var(--u) * 0.3) solid rgba(255, 244, 234, 0.12); } }
+
+#board header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: calc(var(--u) * 3); }
+#stopName { font-size: calc(var(--u) * 6); line-height: 1.1; }
+#stopCity { font-size: calc(var(--u) * 2.4); color: var(--text-dim); margin-top: calc(var(--u) * 0.6); }
+
+#offlineDot {
+  width: calc(var(--u) * 1.4); height: calc(var(--u) * 1.4); border-radius: 50%;
+  background: var(--red); margin-top: calc(var(--u) * 1.2);
+  opacity: 0; transition: opacity 0.5s;
+}
+#offlineDot.on { opacity: 1; }
+
+#rows { list-style: none; }
+#rows li {
+  display: flex; align-items: center; gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 2) 0;
+  border-bottom: calc(var(--u) * 0.15) solid rgba(255, 244, 234, 0.12);
+}
+.line {
+  flex: 0 0 auto; min-width: calc(var(--u) * 7); text-align: center;
+  background: var(--red); color: var(--text);
+  font-size: calc(var(--u) * 4.2); font-weight: 400;
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 1.4); border-radius: calc(var(--u) * 1);
+}
+.dest { flex: 1 1 0; min-width: 0; font-size: calc(var(--u) * 3.4); line-height: 1.15; }
+.mins { flex: 0 0 auto; font-size: calc(var(--u) * 4.6); font-variant-numeric: tabular-nums; text-align: right; }
+.mins small { font-size: 0.55em; color: var(--text-dim); }
+
+/* ---- COMPACT MODE (config: busStop.compact = true) ----
+   Square, flat tiles (Windows 8/10 style) floating bottom-right over the scene. */
+#app.compact #board {
+  /* SIZE KNOB: everything here is measured in --u; change 0.75 to resize it all */
+  --u: calc(min(1vh, 0.5625vw) * 0.75);
+  position: absolute; right: calc(var(--u) * 2.5); bottom: calc(var(--u) * 2.5);
+  /* grows to fit the longest destination, never narrower than before, max 60% of the screen */
+  flex: none; width: max-content; min-width: calc(var(--u) * 34); max-width: 60vw;
+  background: transparent; border: 0; padding: 0;
+  transition: opacity 1.5s ease;
+}
+#app.compact #board.hidden { opacity: 0; visibility: hidden; }
+#app.compact #board header {
+  background: var(--tile); margin: 0; align-items: center;
+  padding: calc(var(--u) * 1.1) calc(var(--u) * 1.4);
+}
+#app.compact #stopName { font-size: calc(var(--u) * 3); }
+#app.compact #stopName::before {
+  content: 'BUS'; display: block; font-size: calc(var(--u) * 1.3);
+  letter-spacing: 0.18em; color: var(--text-dim); margin-bottom: calc(var(--u) * 0.2);
+}
+#app.compact #stopCity { display: none; }
+#app.compact #offlineDot { margin-top: 0; border-radius: 0; }
+#app.compact #rows li {
+  display: grid; grid-template-columns: calc(var(--u) * 6.5) 1fr auto; align-items: center;
+  background: var(--tile); border: 0; padding: 0; gap: 0;
+  margin-top: calc(var(--u) * 0.5); min-height: calc(var(--u) * 6.5);
+}
+#app.compact .line {
+  align-self: stretch; display: flex; align-items: center; justify-content: center;
+  font-size: calc(var(--u) * 3); min-width: 0; padding: 0; border-radius: 0;
+}
+#app.compact .dest {
+  padding: 0 calc(var(--u) * 1.3); font-size: calc(var(--u) * 2.1);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#app.compact .mins { padding-right: calc(var(--u) * 1.3); font-size: calc(var(--u) * 3); line-height: 1.05; }
+#app.compact #board.large { min-width: calc(var(--u) * 44); }
+#app.compact #board.large #rows li { min-height: calc(var(--u) * 8.5); grid-template-columns: calc(var(--u) * 8.5) 1fr auto; }
+#app.compact #board.large .line { font-size: calc(var(--u) * 4); }
+#app.compact #board.large .mins { font-size: calc(var(--u) * 3.9); }
+#app.compact #board.large .dest { font-size: calc(var(--u) * 2.7); }
+#app.compact #board.large #stopName { font-size: calc(var(--u) * 3.8); }
+
+/* bus delay, e.g. "+3" in red under the minutes */
+.delay { display: block; text-align: right; font-size: 0.5em; font-weight: 400; color: #ff6b74; letter-spacing: 0.02em; }
+
+/* ---- WEATHER TILE (top right, square, flat) ---- */
+#weather {
+  --u: calc(min(1vh, 0.5625vw) * 0.75);
+  position: absolute; top: calc(var(--u) * 2.5); right: calc(var(--u) * 2.5);
+  width: calc(var(--u) * 17); height: calc(var(--u) * 17);
+  background: var(--tile); padding: calc(var(--u) * 1.3);
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+#wicon { width: calc(var(--u) * 5); height: calc(var(--u) * 5); color: var(--text); }
+#wicon svg { width: 100%; height: 100%; display: block; }
+#wtemp { font-size: calc(var(--u) * 6); font-weight: 300; line-height: 1; }
+#wtemp small { font-size: 0.45em; margin-left: 0.08em; color: var(--text-dim); }
+#wdesc { font-size: calc(var(--u) * 2.1); line-height: 1.25; }
+#wde { color: var(--text-dim); }
+#wdot { position: absolute; top: calc(var(--u) * 1.4); right: calc(var(--u) * 1.4); width: calc(var(--u) * 1.1); height: calc(var(--u) * 1.1); background: var(--red); opacity: 0; }
+#wdot.on { opacity: 1; }
+
+/* Bigger board when everybody is leaving (class set by app.js) */
+#board.large #stopName { font-size: calc(var(--u) * 7.5); }
+#board.large .line { font-size: calc(var(--u) * 5.4); min-width: calc(var(--u) * 9); }
+#board.large .dest { font-size: calc(var(--u) * 4.4); }
+#board.large .mins { font-size: calc(var(--u) * 6); }
+#board.large #rows li { padding: calc(var(--u) * 2.6) 0; }

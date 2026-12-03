@@ -1,0 +1,147 @@
+{
+  "_readme": "The ONLY file you need to edit. Used by both html/ and pygame/. Times are 24h local (Europe/Zurich).",
+
+  "timezone": "Europe/Zurich",
+
+  "transitionSeconds": 3,
+
+  "gl": { "_comment": "WebGL renderer (aurora, bloom, color grading). enabled: true/false. scale: output resolution 0.5-1 (lower = lighter on weak GPUs).", "enabled": true, "scale": 1 },
+
+  "lighting": { "_comment": "glow = strength of light halos (tree lights, windows). 1 = normal, 2 = very strong.", "glow": 1.8 },
+
+  "motionBlur": { "_comment": "Blur when the camera moves (recess) + streaky falling snow. strength: 0.5 = subtle, 2 = strong.", "enabled": true, "strength": 1 },
+
+  "camera": { "_comment": "Slow virtual camera. enabled: true/false. pan = sideways drift (fraction of width), dolly = slow push-in zoom, speed = time multiplier.", "enabled": true, "pan": 0.025, "dolly": 0.02, "speed": 1 },
+
+  "recessCamera": { "_comment": "During recess the camera slides to the ping pong table (scene pan = 1). speed: higher = faster move.", "speed": 1.3 },
+
+  "layout": { "_comment": "Horizontal position (0..1) of the tree and the school in wide screens. Portrait screens center both.", "treeX": 0.3, "schoolX": 0.62 },
+
+  "slots": [
+    { "id": "morning",       "start": "05:50", "end": "09:50", "scene": "morning",      "board": "normal" },
+    { "id": "recess1",       "start": "09:50", "end": "10:10", "scene": "recess",       "board": "normal" },
+    { "id": "lateMorning",   "start": "10:10", "end": "11:45", "scene": "lateMorning",  "board": "normal" },
+    { "id": "lunch",         "start": "11:45", "end": "13:00", "scene": "lunch",        "board": "normal" },
+    { "id": "afternoon",     "start": "13:00", "end": "14:50", "scene": "afternoon",    "board": "normal" },
+    { "id": "recess2",       "start": "14:50", "end": "15:10", "scene": "recess",       "board": "normal" },
+    { "id": "afternoon2",    "start": "15:10", "end": "16:00", "scene": "afternoon",    "board": "large"  },
+    { "id": "afterAfternoon","start": "16:00", "end": "17:00", "scene": "evening",      "board": "large"  },
+    { "id": "night",         "start": "17:00", "end": "05:50", "scene": "night",        "board": "hidden" }
+  ],
+
+  "boardSizes": {
+    "_comment": "Width of the bus board as a fraction of the screen width (landscape).",
+    "normal": 0.30,
+    "large": 0.40,
+    "hidden": 0.0
+  },
+
+  "texts": {
+    "morning":     { "en": "Good morning",   "de": "Guten Morgen" },
+    "lateMorning": { "en": "Merry Christmas","de": "Frohe Weihnachten" },
+    "lunch":       { "en": "Enjoy your meal","de": "Mahlzeit" },
+    "afternoon":   { "en": "Not long now",   "de": "Bald ist es soweit" },
+    "recess":      { "en": "Recess",         "de": "Pause" },
+    "evening":     { "en": "Have a lovely evening", "de": "Schönen Feierabend" },
+    "night":       { "en": "Merry Christmas","de": "Frohe Weihnachten" },
+    "days":        { "en": "days",           "de": "Tage" },
+    "day":         { "en": "day",            "de": "Tag" },
+    "minLeft":     { "en": "min left",       "de": "Min. übrig" }
+  },
+
+  "weather": {
+    "_comment": "Real weather from Open-Meteo (free, no key). affectSnow: true = more snow on screen when it really snows.",
+    "enabled": true, "lat": 47.4607, "lon": 9.3822, "refreshMinutes": 10, "affectSnow": true
+  },
+
+  "busStop": {
+    "name": "Grünau",
+    "city": "Wittenbach",
+    "zip": "9300",
+    "stationId": "8573967",
+    "departures": 4,
+    "refreshSeconds": 60,
+    "compact": true,
+    "showAtNight": false,
+    "_toggles": "compact: true = small boxy list floating over the scene, false = full side panel. showAtNight: true = keep the board visible during the night slot too.",
+    "apiUrl": "https://transport.opendata.ch/v1/stationboard"
+  },
+
+  "countdown": {
+    "_comment": "Afternoon countdowns, one block each (YYYY-MM-DD). 'target' is only for the pygame version.",
+    "targets": [
+      { "date": "2026-12-18", "en": "Winter break", "de": "Winterferien" },
+      { "date": "2026-12-25", "en": "Christmas", "de": "Weihnachten" }
+    ],
+    "target": "2026-12-18"
+  },
+
+  "colors": {
+    "_comment": "Dark blue + warm white + red/green. NO yellow/gold: the wall behind the TV is yellow.",
+    "background": "#0a1633",
+    "panel": "#0f2048",
+    "text": "#fff4ea",
+    "textDim": "#b9c4dd",
+    "red": "#e0343f",
+    "green": "#2f9e63",
+    "treeGreen": "#1c6b45",
+    "trunk": "#4a2a2a",
+    "snow": "#f4f8ff",
+    "ground": "#dfe9fa",
+    "lights": ["#ff4b57", "#46d98b", "#fff4ea"]
+  },
+
+  "scenes": {
+    "_comment": "zoom: negative = camera pulls back (more room for text). countdown: small = also show the small countdown. pan: 1 = camera slides to the recess ping pong table. aurora/windows: 0..1 strength of the northern lights / lit school windows. sky = gradient stops (top to bottom). snow.count/speed: amount and fall speed. lights: brightness 0..1. tree: show tree. video: optional file, falls back to the code-drawn sky if missing.",
+    "morning": {
+      "sky": ["#1b2f6b", "#5a4a8f", "#c4607a"],
+      "snow": { "count": 90,  "speed": 0.05 },
+      "aurora": 0.12, "windows": 0.6,
+      "lights": 1.0, "tree": true, "show": "greeting",
+      "video": "videos/morning.mp4"
+    },
+    "lateMorning": {
+      "sky": ["#12306b", "#2a5594", "#5d8cc0"],
+      "snow": { "count": 120, "speed": 0.045 },
+      "aurora": 0.0, "windows": 0.5,
+      "lights": 1.0, "tree": true, "show": "greeting",
+      "video": "videos/lateMorning.mp4"
+    },
+    "lunch": {
+      "sky": ["#3a1a2e", "#7a2a38", "#c05a45"],
+      "snow": { "count": 70,  "speed": 0.04 },
+      "aurora": 0.0, "windows": 0.5,
+      "lights": 1.0, "tree": true, "show": "greeting",
+      "video": "videos/lunch.mp4"
+    },
+    "afternoon": {
+      "sky": ["#14284f", "#24427a", "#3d6498"],
+      "snow": { "count": 100, "speed": 0.05 },
+      "aurora": 0.3, "windows": 0.5,
+      "lights": 1.0, "tree": true, "zoom": -0.2, "show": "countdown",
+      "video": "videos/afternoon.mp4"
+    },
+    "recess": {
+      "sky": ["#0a1633", "#14264f", "#1e3a6b"],
+      "snow": { "count": 220, "speed": 0.07 },
+      "aurora": 0.0, "windows": 0.5,
+      "lights": 1.0, "tree": true, "pan": 1, "show": "recess", "countdown": "small",
+      "video": "videos/recess.mp4"
+    },
+    "evening": {
+      "sky": ["#1a1840", "#3a2a6a", "#7a3f7f"],
+      "snow": { "count": 90,  "speed": 0.045 },
+      "aurora": 0.9, "windows": 0.45,
+      "lights": 1.0, "tree": true, "show": "greeting",
+      "video": "videos/evening.mp4"
+    },
+    "night": {
+      "sky": ["#050a1a", "#0a1230", "#101c42"],
+      "snow": { "count": 50,  "speed": 0.02 },
+      "aurora": 1.0, "windows": 0.0,
+      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small",
+      "dim": 0.18,
+      "video": "videos/night.mp4"
+    }
+  }
+}
