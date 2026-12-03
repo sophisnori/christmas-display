@@ -43,7 +43,7 @@
     "afternoon":   { "en": "Not long now",   "de": "Nicht mehr lange" },
     "recess":      { "en": "Recess",         "de": "Pause" },
     "evening":     { "en": "Have a lovely evening", "de": "Schönen Feierabend" },
-    "night":       { "en": "Merry Christmas","de": "Frohe Weihnachten" },
+    "night":       { "en": "Not long now",   "de": "Nicht mehr lange" },
     "days":        { "en": "days",           "de": "Tage" },
     "day":         { "en": "day",            "de": "Tag" },
     "minLeft":     { "en": "min left",       "de": "Min. übrig" }
@@ -139,7 +139,7 @@
       "sky": ["#050a1a", "#0a1230", "#101c42"],
       "snow": { "count": 50,  "speed": 0.02 },
       "aurora": 1.0, "windows": 0.0,
-      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small", "countdown": "small",
+      "lights": 1.0, "tree": true, "show": "countdown",
       "dim": 0.18,
       "video": "videos/night.mp4"
     }
