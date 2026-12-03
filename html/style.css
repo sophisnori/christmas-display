@@ -24,7 +24,7 @@ html, body {
   background: var(--bg);
   color: var(--text);
   /* thin, clean, readable from a distance */
-  font-family: "Helvetica Neue", "Segoe UI", "Inter", system-ui, sans-serif;
+  font-family: "Comic Sans MS", "Comic Sans", "Chalkboard SE", "Comic Neue", cursive, sans-serif;
   font-weight: 200;
   cursor: none;
 }

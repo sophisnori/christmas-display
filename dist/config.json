@@ -97,21 +97,21 @@
       "sky": ["#1b2f6b", "#5a4a8f", "#c4607a"],
       "snow": { "count": 90,  "speed": 0.05 },
       "aurora": 0.12, "windows": 0.6,
-      "lights": 1.0, "tree": true, "show": "greeting",
+      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small",
       "video": "videos/morning.mp4"
     },
     "lateMorning": {
       "sky": ["#12306b", "#2a5594", "#5d8cc0"],
       "snow": { "count": 120, "speed": 0.045 },
       "aurora": 0.0, "windows": 0.5,
-      "lights": 1.0, "tree": true, "show": "greeting",
+      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small",
       "video": "videos/lateMorning.mp4"
     },
     "lunch": {
       "sky": ["#3a1a2e", "#7a2a38", "#c05a45"],
       "snow": { "count": 70,  "speed": 0.04 },
       "aurora": 0.0, "windows": 0.5,
-      "lights": 1.0, "tree": true, "show": "greeting",
+      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small",
       "video": "videos/lunch.mp4"
     },
     "afternoon": {
@@ -132,14 +132,14 @@
       "sky": ["#1a1840", "#3a2a6a", "#7a3f7f"],
       "snow": { "count": 90,  "speed": 0.045 },
       "aurora": 0.9, "windows": 0.45,
-      "lights": 1.0, "tree": true, "show": "greeting",
+      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small",
       "video": "videos/evening.mp4"
     },
     "night": {
       "sky": ["#050a1a", "#0a1230", "#101c42"],
       "snow": { "count": 50,  "speed": 0.02 },
       "aurora": 1.0, "windows": 0.0,
-      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small",
+      "lights": 1.0, "tree": true, "show": "greeting", "countdown": "small", "countdown": "small",
       "dim": 0.18,
       "video": "videos/night.mp4"
     }
