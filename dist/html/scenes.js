@@ -45,14 +45,12 @@ const Scenes = (() => {
 
   // ---------- extra canvases ----------
   let E = null, ex = null;              // emissive (bloom source), half size
-  let F = null, fx = null;              // far hills, low-res = blurred
+  let E_CTX = null;
   function aux(w, h) {
-    if (!E) { E = document.createElement('canvas'); ex = E.getContext('2d'); }
-    if (!F) { F = document.createElement('canvas'); fx = F.getContext('2d'); }
+    if (!E) { E = document.createElement('canvas'); E_CTX = E.getContext('2d'); }
+    ex = E_CTX;
     const ew = Math.ceil(w / 2), eh = Math.ceil(h / 2);
     if (E.width !== ew || E.height !== eh) { E.width = ew; E.height = eh; }
-    const fw = Math.ceil(w * K.farBlurRes), fh = Math.ceil(h * K.farBlurRes);
-    if (F.width !== fw || F.height !== fh) { F.width = fw; F.height = fh; }
   }
   const emissive = () => E;
 
@@ -89,11 +87,93 @@ const Scenes = (() => {
 
   /** Paint a glow dot on the emissive canvas (only feeds the bloom). */
   function glow(x, y, r, col, a) {
-    if (!GL || a <= 0.01) return;
+    if (!GL || !ex || a <= 0.01) return;
     ex.globalAlpha = Math.min(1, a);
     ex.fillStyle = rgb(col);
     ex.beginPath(); ex.arc(x, y, r, 0, 6.2832); ex.fill();
     ex.globalAlpha = 1;
+  }
+
+  // ---------- PERFORMANCE: layer cache ----------
+  // Scenery that does not animate (hills, pines, school, snow ground) is drawn ONCE into an
+  // offscreen canvas and then just stamped every frame with the same parallax transform.
+  // It is redrawn only when its key changes (size, colors during a scene change, ...) or
+  // when the camera moves outside the cached area (e.g. the recess pan).
+  const MAX_CACHE = 8192;                // stay below canvas size limits of weak devices
+  const newCache = withEmissive => ({ cv: document.createElement('canvas'), em: withEmissive ? document.createElement('canvas') : null, key: '', rect: null });
+  const CACHE = { far: newCache(false), school: newCache(true), mid: newCache(false), near: newCache(false), ground: newCache(false) };
+
+  /** Part of the world (layer coordinates) that is on screen for parallax factor f. */
+  function visibleRect(w, h, cam, f) {
+    const s = 1 + (cam.dolly + (cam.zoom || 0)) * f, ox = cam.x * f * w, oy = cam.y * f * h;
+    return [(-w / 2 - ox) / s + w / 2, (-h - oy) / s + h, (w / 2 - ox) / s + w / 2, -oy / s + h];
+  }
+
+  /** Draw fn(c) once into cache C (layer coordinates, from yTop down), then stamp it. */
+  function cachedLayer(ctx, w, h, cam, f, C, key, yTop, res, fn) {
+    const v = visibleRect(w, h, cam, f), vy0 = Math.max(v[1], yTop);
+    if (vy0 >= v[3]) return;
+    const R = C.rect;
+    const fits = R && v[0] >= R[0] && v[2] <= R[2] && vy0 >= R[1] && v[3] <= R[3];
+    if (C.key !== key || !fits) {
+      const rect = [v[0] - 0.2 * w, Math.max(yTop, v[1] - 0.04 * h), v[2] + 0.2 * w, v[3] + 0.04 * h];
+      const rw = rect[2] - rect[0], rh = rect[3] - rect[1];
+      const r = Math.min(res, MAX_CACHE / rw, MAX_CACHE / rh);
+      const cw = Math.max(1, Math.ceil(rw * r)), ch = Math.max(1, Math.ceil(rh * r));
+      if (C.cv.width !== cw || C.cv.height !== ch) { C.cv.width = cw; C.cv.height = ch; }
+      const c = C.cv.getContext('2d');
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cw, ch);
+      c.setTransform(r, 0, 0, r, -rect[0] * r, -rect[1] * r);
+      const live = ex;
+      ex = null;                                         // glows only go into this layer's own emissive cache
+      if (C.em && GL) {
+        const ew = Math.max(1, Math.ceil(cw / 2)), eh = Math.max(1, Math.ceil(ch / 2));
+        if (C.em.width !== ew || C.em.height !== eh) { C.em.width = ew; C.em.height = eh; }
+        ex = C.em.getContext('2d');
+        ex.setTransform(1, 0, 0, 1, 0, 0); ex.clearRect(0, 0, ew, eh);
+        ex.setTransform(r / 2, 0, 0, r / 2, -rect[0] * r / 2, -rect[1] * r / 2);
+      }
+      fn(c);
+      ex = live;
+      C.key = key; C.rect = rect;
+    }
+    const [x0, y0, x1, y1] = C.rect;
+    ctx.save(); place(ctx, 1, w, h, cam, f); ctx.drawImage(C.cv, x0, y0, x1 - x0, y1 - y0); ctx.restore();
+    if (GL && C.em && ex) { ex.save(); place(ex, 0.5, w, h, cam, f); ex.drawImage(C.em, x0, y0, x1 - x0, y1 - y0); ex.restore(); }
+  }
+
+  // ---------- PERFORMANCE: sprites ----------
+  // Soft glows and snowflakes are pre-rendered once and stamped with drawImage,
+  // instead of building a new gradient / path for every light and flake every frame.
+  const SPRITES = {};
+  /** Radial gradient sprite. stops = [[offset, [r,g,b], alpha], ...] */
+  function radialSprite(name, stops, size = 128) {
+    if (SPRITES[name]) return SPRITES[name];
+    const cv = document.createElement('canvas'); cv.width = cv.height = size;
+    const c = cv.getContext('2d'), m = size / 2;
+    const g = c.createRadialGradient(m, m, 0, m, m, m);
+    for (const [o, col, a] of stops) g.addColorStop(o, rgba(col, a));
+    c.fillStyle = g; c.fillRect(0, 0, size, size);
+    return (SPRITES[name] = cv);
+  }
+  /** Stamp a sprite centered at (x, y) with radii rx, ry. */
+  function stamp(c, spr, x, y, rx, ry = rx) { c.drawImage(spr, x - rx, y - ry, rx * 2, ry * 2); }
+  // snowflake: solid disc in a few sizes (picking a close size keeps tiny flakes smooth)
+  const FLAKE_SIZES = [4, 8, 16, 32, 64];
+  let flakeSprites = null, flakeCol = '';
+  function flakeSprite(d) {
+    const col = rgb(P.snow);
+    if (!flakeSprites || flakeCol !== col) {
+      flakeCol = col;
+      flakeSprites = FLAKE_SIZES.map(n => {
+        const cv = document.createElement('canvas'); cv.width = cv.height = n;
+        const c = cv.getContext('2d');
+        c.fillStyle = col; c.beginPath(); c.arc(n / 2, n / 2, n / 2 - 0.25, 0, 6.2832); c.fill();
+        return cv;
+      });
+    }
+    for (let i = 0; i < FLAKE_SIZES.length; i++) if (FLAKE_SIZES[i] >= d) return flakeSprites[i];
+    return flakeSprites[flakeSprites.length - 1];
   }
 
   // ---------- ground shape (shared by ground, tree, props) ----------
@@ -131,7 +211,6 @@ const Scenes = (() => {
 
   function drawSnow(c, w, h, t, count, depth, off, speed = 0) {
     const span = 1.4 * w;
-    c.fillStyle = rgb(P.snow);
     for (const f of flakes) {
       if (f.depth !== depth) continue;
       const on = clamp01(count - f.idx);
@@ -141,13 +220,14 @@ const Scenes = (() => {
       const streak = speed * f.v * h * BLUR;              // motion blur: fast flakes stretch downward
       if (depth >= 1) {                                   // soft (out of focus) halo
         c.globalAlpha = (depth === 2 ? 0.16 : 0.1) * on;
-        const hr = r * (depth === 2 ? 3 : 2);
-        c.beginPath(); c.ellipse(x, y, hr, hr + streak * 0.5, 0, 0, 6.2832); c.fill();
+        const hr = r * (depth === 2 ? 3 : 2), hry = hr + streak * 0.5;
+        stamp(c, flakeSprite(2 * hry), x, y, hr, hry);
       }
       let a = [0.45, 0.65, 0.85][depth];
       if (depth === 0) a += 0.5 * Math.pow(Math.max(0, Math.sin(t * 2.3 + f.ph * 7)), 30);   // sparkle
       c.globalAlpha = a * on * (r / (r + streak * 0.35));  // longer streak = a bit fainter
-      c.beginPath(); c.ellipse(x, y - streak * 0.5, r, r + streak * 0.5, 0, 0, 6.2832); c.fill();
+      const ry = r + streak * 0.5;
+      stamp(c, flakeSprite(2 * ry), x, y - streak * 0.5, r, ry);
     }
     c.globalAlpha = 1;
   }
@@ -413,7 +493,7 @@ const Scenes = (() => {
   // ================= GROUND =================
   const SPARKLES = Array.from({ length: K.sparkles }, () => ({ x: -0.3 + rand() * 2.9, y: rand(), ph: rand() * 6.28, sp: 0.6 + rand() * 1.5 }));
 
-  function drawGround(c, w, h, t, V, tint) {
+  function drawGround(c, w, h, V, tint) {
     const top = (K.groundY - 0.03) * h;
     const g = c.createLinearGradient(0, top, 0, h);
     g.addColorStop(0, rgb(P.ground));
@@ -436,18 +516,23 @@ const Scenes = (() => {
       c.fillStyle = ag;
       c.fillRect(-0.4 * w, top, 3 * w, h);
     }
-    // glints
+    c.restore();
+  }
+
+  /** Glints on the snow (animated, so not part of the ground cache). */
+  function drawSparkles(c, w, h, t) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
     c.fillStyle = '#ffffff';
     for (const s of SPARKLES) {
-      const x = s.x * w, u = s.x, y = (groundY(u) + 0.01 + s.y * (1 - groundY(u))) * h;
       const a = Math.pow(Math.max(0, Math.sin(t * s.sp + s.ph)), 24);
       if (a < 0.05) continue;
+      const x = s.x * w, u = s.x, y = (groundY(u) + 0.01 + s.y * (1 - groundY(u))) * h;
       c.globalAlpha = a;
       c.fillRect(x - 1, y - 1, 2, 2);
       glow(x, y, h * 0.004, [255, 255, 255], a);
     }
     c.restore();
-    c.globalAlpha = 1;
   }
 
   // ================= TREE =================
@@ -490,29 +575,11 @@ const Scenes = (() => {
     c.closePath();
   }
 
-  function drawTree(c, w, h, t, V, cx) {
-    const fade = V.tree, brightness = V.lights;
-    if (fade <= 0.01) return;
-    const ts = Math.min(h * 0.58, w * 0.85) * V.treeScale;
-    const base = groundY(cx / w) * h + h * 0.012, top = base - ts;
+  // tree body (tiers, needles, shading) is static: drawn once into this canvas
+  const TREE = { cv: null, key: '', x0: 0, y0: 0 };
+
+  function drawTreeBody(c, cx, top, ts, brightness) {
     const dark = mix(P.green, P.navy, 0.55), midc = P.green, lite = mix(P.green, P.snow, 0.25);
-
-    // light thrown by the tree: glow around it and a colored pool on the snow
-    if (brightness > 0) {
-      const b = brightness * fade * GLOW;
-      c.globalCompositeOperation = 'lighter';
-      let g = c.createRadialGradient(cx, top + ts * 0.55, 0, cx, top + ts * 0.55, ts * 0.95);
-      g.addColorStop(0, `rgba(255,225,215,${0.16 * b})`); g.addColorStop(1, 'rgba(255,225,215,0)');
-      c.fillStyle = g; c.fillRect(cx - ts, top - ts * 0.4, ts * 2, ts * 1.8);
-      c.save(); c.translate(cx, base); c.scale(1, 0.2);
-      g = c.createRadialGradient(0, 0, 0, 0, 0, ts * 0.85);
-      g.addColorStop(0, `rgba(255,110,120,${0.32 * b})`); g.addColorStop(0.5, `rgba(90,230,150,${0.15 * b})`); g.addColorStop(1, 'rgba(90,230,150,0)');
-      c.fillStyle = g; c.fillRect(-ts, -ts, ts * 2, ts * 2);
-      c.restore();
-      c.globalCompositeOperation = 'source-over';
-    }
-
-    c.globalAlpha = fade;
     // trunk
     const tw = ts * 0.07, tyy = top + ts * 0.9;
     c.fillStyle = rgb(mix(P.trunk, P.snow, 0.12)); c.fillRect(cx - tw / 2, tyy, tw / 2, ts * 0.1);
@@ -553,29 +620,59 @@ const Scenes = (() => {
       c.restore();
       // rim lights: cool on the left slope, warm on the right
       c.lineWidth = Math.max(1, ts * 0.006);
-      c.strokeStyle = rgba(P.snow, 0.28 * fade);
+      c.strokeStyle = rgba(P.snow, 0.28);
       c.beginPath(); c.moveTo(cx, top + ts * t0); c.lineTo(L, by); c.stroke();
-      c.strokeStyle = `rgba(255,190,160,${0.22 * brightness * fade})`;
+      c.strokeStyle = `rgba(255,190,160,${0.22 * brightness})`;
       c.beginPath(); c.moveTo(cx, top + ts * t0); c.lineTo(cx + ts * hw, by); c.stroke();
     }
+  }
+
+  function drawTree(c, w, h, t, V, cx) {
+    const fade = V.tree, brightness = V.lights;
+    if (fade <= 0.01) return;
+    const ts = Math.min(h * 0.58, w * 0.85) * V.treeScale;
+    const base = groundY(cx / w) * h + h * 0.012, top = base - ts;
+
+    // light thrown by the tree: glow around it and a colored pool on the snow
+    if (brightness > 0) {
+      const b = brightness * fade * GLOW;
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = Math.min(1, 0.16 * b);
+      stamp(c, radialSprite('treeGlow', [[0, [255, 225, 215], 1], [1, [255, 225, 215], 0]], 256), cx, top + ts * 0.55, ts * 0.95);
+      c.globalAlpha = Math.min(1, 0.32 * b);
+      stamp(c, radialSprite('treePool', [[0, [255, 110, 120], 1], [0.5, [90, 230, 150], 0.47], [1, [90, 230, 150], 0]], 256), cx, base, ts * 0.85, ts * 0.85 * 0.2);
+      c.globalAlpha = 1;
+      c.globalCompositeOperation = 'source-over';
+    }
+
+    // body from the cache (redrawn only when size, position or light level changes)
+    const pad = ts * 0.06 + 4;
+    const x0 = cx - ts * 0.4 - pad, y0 = top - pad, x1 = cx + ts * 0.4 + pad, y1 = base + ts * 0.05 + pad;
+    const key = `${w}x${h}|${ts.toFixed(1)}|${cx.toFixed(1)}|${top.toFixed(1)}|${Math.round(brightness * 100)}`;
+    if (TREE.key !== key) {
+      if (!TREE.cv) TREE.cv = document.createElement('canvas');
+      TREE.cv.width = Math.max(1, Math.ceil(x1 - x0)); TREE.cv.height = Math.max(1, Math.ceil(y1 - y0));
+      const tc = TREE.cv.getContext('2d');
+      tc.setTransform(1, 0, 0, 1, -x0, -y0);
+      drawTreeBody(tc, cx, top, ts, brightness);
+      TREE.key = key; TREE.x0 = x0; TREE.y0 = y0;
+    }
+    c.globalAlpha = fade;
+    c.drawImage(TREE.cv, TREE.x0, TREE.y0, TREE.cv.width, TREE.cv.height);
 
     // star: warm white (no gold), glowing
     const sr = ts * 0.048, sy = top - ts * 0.005 - sr * 0.6;
     // smooth glow: wide soft halo + bright core + soft horizontal/vertical glare
     const sb = fade * (0.7 + 0.3 * brightness) * (0.9 + 0.1 * Math.sin(t * 1.3));   // slow breathing
-    const halo = (r, a, sx = 1, sy2 = 1) => {
-      c.save(); c.translate(cx, sy); c.scale(sx, sy2);
-      const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
-      g.addColorStop(0, rgba([255, 246, 236], a)); g.addColorStop(0.35, rgba([255, 236, 220], a * 0.35)); g.addColorStop(1, rgba([255, 236, 220], 0));
-      c.fillStyle = g; c.fillRect(-r, -r, r * 2, r * 2);
-      c.restore();
-    };
+    const haloSpr = radialSprite('starHalo', [[0, [255, 246, 236], 1], [0.35, [255, 236, 220], 0.35], [1, [255, 236, 220], 0]], 256);
+    const halo = (r, a, sx = 1, sy2 = 1) => { c.globalAlpha = Math.min(1, a * fade); stamp(c, haloSpr, cx, sy, r * sx, r * sy2); };
     c.globalCompositeOperation = 'lighter';
     halo(sr * 7, 0.22 * sb);                 // wide soft light
     halo(sr * 2.4, 0.55 * sb);               // bright core
     halo(sr * 6, 0.28 * sb, 1, 0.1);         // horizontal glare
     halo(sr * 4, 0.22 * sb, 0.1, 1);         // vertical glare
     c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = fade;
     const sf = c.createRadialGradient(cx, sy, 0, cx, sy, sr);
     sf.addColorStop(0, '#ffffff'); sf.addColorStop(1, rgb(mix(P.text, [255, 214, 196], 0.4)));
     c.fillStyle = sf;
@@ -589,19 +686,16 @@ const Scenes = (() => {
 
     // fairy lights: twinkle + slow breathing, halos spill onto the branches
     if (brightness > 0) {
+      let prevA = fade;                                   // (the spill used to inherit the previous light's alpha; kept for the same look)
       for (const L of LIGHTS) {
         const s = 0.5 + 0.5 * Math.sin(t * L.speed + L.phase);
         const br = 1 - L.breathe * (0.5 + 0.5 * Math.sin(t * 0.4 + L.phase * 2));
         const a = brightness * (0.2 + 0.8 * s * s) * br * fade;
         const x = cx + L.nx * ts, y = top + L.ny * ts, rr = ts * 0.014;
         const col = P.lights[L.color];
-        const R = rr * 4.5;                               // soft light spill on the branches
-        const hg = c.createRadialGradient(x, y, 0, x, y, R);
-        hg.addColorStop(0, rgba(col, Math.min(1, a * 0.3 * GLOW)));
-        hg.addColorStop(0.3, rgba(col, Math.min(1, a * 0.09 * GLOW)));
-        hg.addColorStop(1, rgba(col, 0));
-        c.globalCompositeOperation = 'lighter';
-        c.fillStyle = hg; c.fillRect(x - R, y - R, R * 2, R * 2);
+        c.globalCompositeOperation = 'lighter';           // soft light spill on the branches
+        c.globalAlpha = Math.min(1, a * 0.3 * GLOW) * prevA;
+        stamp(c, radialSprite('light' + L.color, [[0, col, 1], [0.3, col, 0.3], [1, col, 0]], 64), x, y, rr * 4.5);
         c.globalCompositeOperation = 'source-over';
         c.fillStyle = rgb(col);
         c.globalAlpha = Math.min(1, a * 1.2);
@@ -609,6 +703,7 @@ const Scenes = (() => {
         c.fillStyle = rgb(mix(col, [255, 255, 255], 0.7));    // hot center
         c.globalAlpha = Math.min(1, a);
         c.beginPath(); c.arc(x, y, rr * 0.4, 0, 6.2832); c.fill();
+        prevA = Math.min(1, a);
         glow(x, y, rr * 1.8, col, a);
       }
     }
@@ -811,23 +906,32 @@ const Scenes = (() => {
       drawSnow(ctx, w, h, t, V.snowCount, 0, cam.x * K.px.farSnow * w, V.snowSpeed);
     }
 
-    // far hills: drawn small, then stretched = soft focus
-    fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, F.width, F.height);
-    place(fx, K.farBlurRes, w, h, cam, K.px.far);
-    ridge(fx, w, h, FAR, farC, farB);
-    drawPines(fx, w, h, PINES_FAR, FAR, rgb(mix(farB, P.navy, 0.32)), rgb(mix(farB, P.navy, 0.2)));
-    ctx.drawImage(F, 0, 0, w, h);
+    // static layers come from caches (see cachedLayer); keys say when they must be redrawn
+    const keyBase = `${w}x${h}|${GL ? 1 : 0}|${horizon.map(Math.round)}`;
 
-    layer(ctx, w, h, cam, K.px.school, () => drawSchool(ctx, w, h, V, t, mix(farB, midB, 0.5), schoolX, cam));
-    layer(ctx, w, h, cam, K.px.mid, () => {
-      ridge(ctx, w, h, MID, midC, midB);
-      drawPines(ctx, w, h, PINES_MID, MID, rgb(mix(midB, P.navy, 0.45)), rgb(mix(midB, P.navy, 0.25)));
+    // far hills: cached at low resolution, then stretched = soft focus
+    cachedLayer(ctx, w, h, cam, K.px.far, CACHE.far, keyBase, (FAR.base - FAR.amp - 0.1) * h, K.farBlurRes, c => {
+      ridge(c, w, h, FAR, farC, farB);
+      drawPines(c, w, h, PINES_FAR, FAR, rgb(mix(farB, P.navy, 0.32)), rgb(mix(farB, P.navy, 0.2)));
+    });
+
+    // school: its 3D view follows the camera, so the camera x is part of the key (in small steps)
+    const qx = Math.round(cam.x / 0.0025) * 0.0025;
+    const schoolKey = `${keyBase}|${V.sky[0].map(Math.round)}|${V.sky[1].map(Math.round)}|${V.aurora.toFixed(2)}|${V.windows.toFixed(3)}|${qx.toFixed(4)}|${schoolX.toFixed(1)}`;
+    cachedLayer(ctx, w, h, cam, K.px.school, CACHE.school, schoolKey, 0.35 * h, 1,
+      c => drawSchool(c, w, h, V, t, mix(farB, midB, 0.5), schoolX, { x: qx }));
+    cachedLayer(ctx, w, h, cam, K.px.mid, CACHE.mid, keyBase, (MID.base - MID.amp - 0.1) * h, 1, c => {
+      ridge(c, w, h, MID, midC, midB);
+      drawPines(c, w, h, PINES_MID, MID, rgb(mix(midB, P.navy, 0.45)), rgb(mix(midB, P.navy, 0.25)));
     });
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     drawSnow(ctx, w, h, t, V.snowCount, 1, cam.x * K.px.midSnow * w, V.snowSpeed);
-    layer(ctx, w, h, cam, K.px.near, () => ridge(ctx, w, h, NEAR, nearC, nearB));
+    cachedLayer(ctx, w, h, cam, K.px.near, CACHE.near, keyBase, (NEAR.base - NEAR.amp - 0.02) * h, 1,
+      c => ridge(c, w, h, NEAR, nearC, nearB));
+    cachedLayer(ctx, w, h, cam, K.px.ground, CACHE.ground, `${keyBase}|${V.aurora.toFixed(2)}`, (K.groundY - 0.05) * h, 1,
+      c => drawGround(c, w, h, V, horizon));
     layer(ctx, w, h, cam, K.px.ground, () => {
-      drawGround(ctx, w, h, t, V, horizon);
+      drawSparkles(ctx, w, h, t);
       const sx = K.propsX * w + cam.x * w;                  // only draw props when near the screen
       if (sx > -0.6 * w && sx < 1.6 * w) drawProps(ctx, w, h, t, V);
       drawTree(ctx, w, h, t, V, treeX);

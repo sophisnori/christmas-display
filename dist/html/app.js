@@ -309,7 +309,7 @@
       avgDt += (Math.min(rawDt, 0.25) - avgDt) * 0.05;
       if (nowMs > qCheckAt) {                          // check every 1.5 s; only ever goes down
         qCheckAt = nowMs + 1500;
-        if (avgDt > 1 / 40 && Q > 0.35) { Q = Math.max(0.35, Q * 0.8); avgDt = 1 / 60; qCheckAt = nowMs + 2500; }
+        if (avgDt > 1 / 40 && Q > 0.5) { Q = Math.max(0.5, Q * 0.8); avgDt = 1 / 60; qCheckAt = nowMs + 2500; }
       }
     }
 
