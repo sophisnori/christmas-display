@@ -110,6 +110,16 @@
     toggle('webgl', () => !!window.xmas.glOn(), v => window.xmas.setGL(v));
     toggle('showAtNight', () => cfg.busStop.showAtNight, v => cfg.busStop.showAtNight = v);
 
+    // --- render quality slider (simulate a weak screen; 'auto' = the page lowers it by itself when slow) ---
+    const qRow = row('render quality', []);
+    const qSlider = document.createElement('input');
+    qSlider.type = 'range'; qSlider.min = 20; qSlider.max = 100; qSlider.value = 100; qSlider.style.width = '120px';
+    const qAuto = document.createElement('button');
+    qAuto.textContent = 'auto'; qAuto.classList.add('on');
+    qSlider.oninput = () => { X.setQuality(qSlider.value / 100); qAuto.classList.remove('on'); refreshInfo(); };
+    qAuto.onclick = () => { X.setQuality(null); qSlider.value = 100; qAuto.classList.add('on'); refreshInfo(); };
+    qRow.appendChild(qSlider); qRow.appendChild(qAuto);
+
     // --- hint ---
     toggle('motion blur', () => window.xmas.mbOn(), v => window.xmas.setMotionBlur(v));
 
@@ -142,7 +152,10 @@
     function refreshInfo() {
       const s = X.state();
       const p = n => String(n).padStart(2, '0');
-      info.textContent = `${s.d}.${s.mo}.${s.y} ${p(s.h)}:${p(s.mi)}:${p(s.s)}  [${s.scene}]${s.speed !== 1 ? ' x' + s.speed : ''}`;
+      const q = X.quality();
+      info.textContent = `${s.d}.${s.mo}.${s.y} ${p(s.h)}:${p(s.mi)}:${p(s.s)}  [${s.scene}]${s.speed !== 1 ? ' x' + s.speed : ''}` +
+        `  ${Math.round(q.fps)} fps, q ${Math.round(q.q * 100)}%${q.auto ? ' (auto)' : ''}`;
+    if (q.auto) { qSlider.value = Math.round(q.q * 100); }
     }
     setInterval(refreshInfo, 250);
     refreshInfo();

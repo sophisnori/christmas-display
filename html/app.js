@@ -295,22 +295,37 @@
 
   // ================= ANIMATION LOOP =================
   let last = performance.now();
+  // Adaptive quality: on a slow screen the render resolution drops by itself until it runs smoothly.
+  // Fixed value via URL, e.g. ?q=0.5 (disables the automatic part).
+  const qParam = parseFloat(new URLSearchParams(location.search).get('q'));
+  let Q_FIXED = qParam > 0 ? Math.min(1, qParam) : null;
+  let Q = Q_FIXED || 1, avgDt = 1 / 60, qCheckAt = 0, fpsAvg = 60;
   function frame(nowMs) {
-    const dt = Math.min(0.1, (nowMs - last) / 1000);
+    const rawDt = (nowMs - last) / 1000;
+    const dt = Math.min(0.1, rawDt);
     last = nowMs;
+    if (rawDt > 0) fpsAvg += (Math.min(1 / rawDt, 240) - fpsAvg) * 0.05;
+    if (!Q_FIXED && !document.hidden) {
+      avgDt += (Math.min(rawDt, 0.25) - avgDt) * 0.05;
+      if (nowMs > qCheckAt) {                          // check every 1.5 s; only ever goes down
+        qCheckAt = nowMs + 1500;
+        if (avgDt > 1 / 40 && Q > 0.35) { Q = Math.max(0.35, Q * 0.8); avgDt = 1 / 60; qCheckAt = nowMs + 2500; }
+      }
+    }
 
     // match the canvas to its on-screen size every frame (handles any window size)
     const w = el.scene.clientWidth, h = el.scene.clientHeight;
-    if (el.canvas.width !== w || el.canvas.height !== h) { el.canvas.width = w; el.canvas.height = h; }
+    const cw = Math.max(2, Math.ceil(w * Q)), ch = Math.max(2, Math.ceil(h * Q));   // internal render size
+    if (el.canvas.width !== cw || el.canvas.height !== ch) { el.canvas.width = cw; el.canvas.height = ch; }
 
     if (V) {
       const t = nowMs / 1000;
       easeVisual(dt);
       snowT += dt * V.snowSpeed;
       Scenes.updateSnow(dt, t, V.snowSpeed);
-      Scenes.draw(ctx, w, h, t, V);                      // 2D scenery (+ emissive for bloom)
+      Scenes.draw(ctx, cw, ch, t, V);                      // 2D scenery (+ emissive for bloom)
       if (glOn) {
-        const gw = Math.ceil(w * GL_SCALE), gh = Math.ceil(h * GL_SCALE);
+        const gw = Math.ceil(cw * GL_SCALE), gh = Math.ceil(ch * GL_SCALE);
         if (el.gl.width !== gw || el.gl.height !== gh) { el.gl.width = gw; el.gl.height = gh; }
         // motion blur: camera speed (screen widths per second) x shutter time
         const camNow = Scenes.cameraAt(t, V.pan, V.zoom);
@@ -354,7 +369,10 @@
     setFakeDelay(n) { BusBoard.setFakeDelay(n); },
     mbOn() { return MB_ON; },
     setMotionBlur(on) { MB_ON = on; Scenes.setMotionBlur({ enabled: on, strength: MB_STRENGTH }); },
-    setGL(on) { setGL(on && GLBG.init(el.gl)); }
+    setGL(on) { setGL(on && GLBG.init(el.gl)); },
+    // render quality: number 0.2-1 = fixed, null = automatic (drops by itself when slow)
+    setQuality(q) { if (q) { Q_FIXED = Math.max(0.2, Math.min(1, q)); Q = Q_FIXED; } else { Q_FIXED = null; Q = 1; avgDt = 1 / 60; qCheckAt = 0; } },
+    quality() { return { q: Q, auto: !Q_FIXED, fps: fpsAvg }; },
   };
 
   // ================= GO =================
