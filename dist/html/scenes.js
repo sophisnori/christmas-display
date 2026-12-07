@@ -100,7 +100,14 @@ const Scenes = (() => {
   // It is redrawn only when its key changes (size, colors during a scene change, ...) or
   // when the camera moves outside the cached area (e.g. the recess pan).
   const MAX_CACHE = 8192;                // stay below canvas size limits of weak devices
-  const newCache = withEmissive => ({ cv: document.createElement('canvas'), em: withEmissive ? document.createElement('canvas') : null, key: '', rect: null });
+  const newCache = withEmissive => ({ cv: document.createElement('canvas'), em: withEmissive ? document.createElement('canvas') : null, key: '', rect: null, cw: 0, ch: 0 });
+  /** Make canvas cv at least cw x ch. Grows only (with headroom), so switching scenes never
+      keeps reallocating GPU memory; the used part is cleared and drawn from its top-left. */
+  function ensureSize(cv, cw, ch) {
+    if (cv.width < cw || cv.height < ch) {
+      cv.width = Math.max(cv.width, Math.ceil(cw * 1.1)); cv.height = Math.max(cv.height, Math.ceil(ch * 1.1));
+    }
+  }
   const CACHE = { far: newCache(false), school: newCache(true), mid: newCache(false), near: newCache(false), ground: newCache(false) };
 
   /** Part of the world (layer coordinates) that is on screen for parallax factor f. */
@@ -109,37 +116,47 @@ const Scenes = (() => {
     return [(-w / 2 - ox) / s + w / 2, (-h - oy) / s + h, (w / 2 - ox) / s + w / 2, -oy / s + h];
   }
 
-  /** Draw fn(c) once into cache C (layer coordinates, from yTop down), then stamp it. */
-  function cachedLayer(ctx, w, h, cam, f, C, key, yTop, res, fn) {
+  /** Draw fn(c) once into cache C (layer coordinates, from yTop down), then stamp it.
+      fixed = exact world rect to cache (when the content's own bounds are known and small). */
+  function cachedLayer(ctx, w, h, cam, f, C, key, yTop, res, fn, fixed = null) {
     const v = visibleRect(w, h, cam, f), vy0 = Math.max(v[1], yTop);
     if (vy0 >= v[3]) return;
     const R = C.rect;
-    const fits = R && v[0] >= R[0] && v[2] <= R[2] && vy0 >= R[1] && v[3] <= R[3];
+    const fits = R && (fixed || (v[0] >= R[0] && v[2] <= R[2] && vy0 >= R[1] && v[3] <= R[3]));
     if (C.key !== key || !fits) {
-      const rect = [v[0] - 0.2 * w, Math.max(yTop, v[1] - 0.04 * h), v[2] + 0.2 * w, v[3] + 0.04 * h];
+      const rect = fixed || [v[0] - 0.2 * w, Math.max(yTop, v[1] - 0.04 * h), v[2] + 0.2 * w, v[3] + 0.04 * h];
       const rw = rect[2] - rect[0], rh = rect[3] - rect[1];
       const r = Math.min(res, MAX_CACHE / rw, MAX_CACHE / rh);
       const cw = Math.max(1, Math.ceil(rw * r)), ch = Math.max(1, Math.ceil(rh * r));
-      if (C.cv.width !== cw || C.cv.height !== ch) { C.cv.width = cw; C.cv.height = ch; }
+      ensureSize(C.cv, cw, ch);
       const c = C.cv.getContext('2d');
-      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cw, ch);
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cw + 2, ch + 2);
+      c.save(); c.beginPath(); c.rect(0, 0, cw, ch); c.clip();          // only the used part
       c.setTransform(r, 0, 0, r, -rect[0] * r, -rect[1] * r);
       const live = ex;
       ex = null;                                         // glows only go into this layer's own emissive cache
+      let emCtx = null;
       if (C.em && GL) {
         const ew = Math.max(1, Math.ceil(cw / 2)), eh = Math.max(1, Math.ceil(ch / 2));
-        if (C.em.width !== ew || C.em.height !== eh) { C.em.width = ew; C.em.height = eh; }
-        ex = C.em.getContext('2d');
-        ex.setTransform(1, 0, 0, 1, 0, 0); ex.clearRect(0, 0, ew, eh);
+        ensureSize(C.em, ew, eh);
+        ex = emCtx = C.em.getContext('2d');
+        ex.setTransform(1, 0, 0, 1, 0, 0); ex.clearRect(0, 0, ew + 2, eh + 2);
+        ex.save(); ex.beginPath(); ex.rect(0, 0, ew, eh); ex.clip();
         ex.setTransform(r / 2, 0, 0, r / 2, -rect[0] * r / 2, -rect[1] * r / 2);
       }
       fn(c);
+      c.restore();
+      if (emCtx) emCtx.restore();
       ex = live;
-      C.key = key; C.rect = rect;
+      C.renders = (C.renders || 0) + 1;
+      C.key = key; C.rect = rect; C.cw = cw; C.ch = ch;
     }
     const [x0, y0, x1, y1] = C.rect;
-    ctx.save(); place(ctx, 1, w, h, cam, f); ctx.drawImage(C.cv, x0, y0, x1 - x0, y1 - y0); ctx.restore();
-    if (GL && C.em && ex) { ex.save(); place(ex, 0.5, w, h, cam, f); ex.drawImage(C.em, x0, y0, x1 - x0, y1 - y0); ex.restore(); }
+    ctx.save(); place(ctx, 1, w, h, cam, f); ctx.drawImage(C.cv, 0, 0, C.cw, C.ch, x0, y0, x1 - x0, y1 - y0); ctx.restore();
+    if (GL && C.em && ex) {
+      const ew = Math.max(1, Math.ceil(C.cw / 2)), eh = Math.max(1, Math.ceil(C.ch / 2));
+      ex.save(); place(ex, 0.5, w, h, cam, f); ex.drawImage(C.em, 0, 0, ew, eh, x0, y0, x1 - x0, y1 - y0); ex.restore();
+    }
   }
 
   // ---------- PERFORMANCE: sprites ----------
@@ -399,6 +416,20 @@ const Scenes = (() => {
     return { midX: (minX + maxX) / 2, span: maxX - minX, maxY };
   })();
 
+  /** Screen box (layer coordinates) the school covers for a given camera x: only this is cached. */
+  function schoolRect(w, h, cx, camX) {
+    const S = Math.min(w * 0.5, h * 0.88), yb = 0.815 * h, k = S / FIT.span;
+    const B = camBasis(-camX * SK.shift);
+    let x0 = cx - S * 0.7, x1 = cx + S * 0.7, y0 = yb - S * 0.05, y1 = yb + S * 0.15;   // mist band
+    for (const p of SCHOOL.foot.concat(SCHOOL.boxFoot)) for (const y of [-8, SK.H + 3.4]) {
+      const q = project(B, p[0], y, p[1]);
+      const X = cx + (q[0] - FIT.midX) * k, Y = yb + (q[1] - FIT.maxY) * k;
+      x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
+    }
+    const pad = 0.02 * S + 4;
+    return [x0 - pad, y0 - pad, x1 + pad, Math.min(y1, 1.2 * h) + pad];
+  }
+
   function drawSchool(c, w, h, V, t, haze, cx, cam) {
     const S = Math.min(w * 0.5, h * 0.88), yb = 0.815 * h, k = S / FIT.span;   // smaller + lower = further away
     const m = k / 100;                                  // ~pixels per meter (for line widths)
@@ -650,15 +681,18 @@ const Scenes = (() => {
     const x0 = cx - ts * 0.4 - pad, y0 = top - pad, x1 = cx + ts * 0.4 + pad, y1 = base + ts * 0.05 + pad;
     const key = `${w}x${h}|${ts.toFixed(1)}|${cx.toFixed(1)}|${top.toFixed(1)}|${Math.round(brightness * 100)}`;
     if (TREE.key !== key) {
+      TREE.renders = (TREE.renders || 0) + 1;
       if (!TREE.cv) TREE.cv = document.createElement('canvas');
-      TREE.cv.width = Math.max(1, Math.ceil(x1 - x0)); TREE.cv.height = Math.max(1, Math.ceil(y1 - y0));
+      const tw = Math.max(1, Math.ceil(x1 - x0)), th = Math.max(1, Math.ceil(y1 - y0));
+      ensureSize(TREE.cv, tw, th);
       const tc = TREE.cv.getContext('2d');
+      tc.setTransform(1, 0, 0, 1, 0, 0); tc.clearRect(0, 0, TREE.cv.width, TREE.cv.height);
       tc.setTransform(1, 0, 0, 1, -x0, -y0);
       drawTreeBody(tc, cx, top, ts, brightness);
-      TREE.key = key; TREE.x0 = x0; TREE.y0 = y0;
+      TREE.key = key; TREE.x0 = x0; TREE.y0 = y0; TREE.w = tw; TREE.h = th;
     }
     c.globalAlpha = fade;
-    c.drawImage(TREE.cv, TREE.x0, TREE.y0, TREE.cv.width, TREE.cv.height);
+    c.drawImage(TREE.cv, 0, 0, TREE.w, TREE.h, TREE.x0, TREE.y0, TREE.w, TREE.h);
 
     // star: warm white (no gold), glowing
     const sr = ts * 0.048, sy = top - ts * 0.005 - sr * 0.6;
@@ -918,8 +952,8 @@ const Scenes = (() => {
     // school: its 3D view follows the camera, so the camera x is part of the key (in small steps)
     const qx = Math.round(cam.x / 0.0025) * 0.0025;
     const schoolKey = `${keyBase}|${V.sky[0].map(Math.round)}|${V.sky[1].map(Math.round)}|${V.aurora.toFixed(2)}|${V.windows.toFixed(3)}|${qx.toFixed(4)}|${schoolX.toFixed(1)}`;
-    cachedLayer(ctx, w, h, cam, K.px.school, CACHE.school, schoolKey, 0.35 * h, 1,
-      c => drawSchool(c, w, h, V, t, mix(farB, midB, 0.5), schoolX, { x: qx }));
+    cachedLayer(ctx, w, h, cam, K.px.school, CACHE.school, schoolKey, 0, 1,
+      c => drawSchool(c, w, h, V, t, mix(farB, midB, 0.5), schoolX, { x: qx }), schoolRect(w, h, schoolX, qx));
     cachedLayer(ctx, w, h, cam, K.px.mid, CACHE.mid, keyBase, (MID.base - MID.amp - 0.1) * h, 1, c => {
       ridge(c, w, h, MID, midC, midB);
       drawPines(c, w, h, PINES_MID, MID, rgb(mix(midB, P.navy, 0.45)), rgb(mix(midB, P.navy, 0.25)));
@@ -940,5 +974,6 @@ const Scenes = (() => {
     drawSnow(ctx, w, h, t, V.snowCount, 2, cam.x * K.px.front * w, V.snowSpeed);
   }
 
-  return { nextMotif, flicker, setColors, setLighting, setMotionBlur, setLayout, setCamera, setGL, cameraAt, camera, emissive, initSnow, updateSnow, draw, hexRgb };
+  const stats = () => ({ ...Object.fromEntries(Object.entries(CACHE).map(([k, C]) => [k, C.renders || 0])), tree: TREE.renders || 0 });
+  return { stats, nextMotif, flicker, setColors, setLighting, setMotionBlur, setLayout, setCamera, setGL, cameraAt, camera, emissive, initSnow, updateSnow, draw, hexRgb };
 })();

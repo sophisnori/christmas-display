@@ -154,7 +154,7 @@
       const p = n => String(n).padStart(2, '0');
       const q = X.quality();
       info.textContent = `${s.d}.${s.mo}.${s.y} ${p(s.h)}:${p(s.mi)}:${p(s.s)}  [${s.scene}]${s.speed !== 1 ? ' x' + s.speed : ''}` +
-        `  ${Math.round(q.fps)} fps, q ${Math.round(q.q * 100)}%${q.auto ? ' (auto)' : ''}`;
+        `  ${Math.round(q.fps)} fps, q ${Math.round(q.q * 100)}%${q.auto ? ' (auto)' : ''}, cpu ${q.drawMs.toFixed(1)} ms`;
     if (q.auto) { qSlider.value = Math.round(q.q * 100); }
     }
     setInterval(refreshInfo, 250);
